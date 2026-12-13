@@ -19,8 +19,11 @@ export function PokemonCard({ pokemon }: { pokemon: Pokemon }) {
   const name = capitalize(pokemon.name)
 
   return (
-    <Card data-testid="pokemon-card">
-      <div className="flex h-40 items-center justify-center bg-muted/50">
+    <Card
+      data-testid="pokemon-card"
+      className="pt-0 transition-[scale,box-shadow] duration-200 ease-out hover:scale-[1.03] hover:shadow-lg motion-reduce:transition-none motion-reduce:hover:scale-100"
+    >
+      <div className="flex h-40 items-center justify-center bg-muted/50 dark:bg-primary/15">
         {pokemon.image ? (
           <img
             src={pokemon.image}
@@ -37,7 +40,10 @@ export function PokemonCard({ pokemon }: { pokemon: Pokemon }) {
         <CardTitle>{name}</CardTitle>
         <div className="flex flex-wrap gap-1">
           {pokemon.types.map((type) => (
-            <Badge key={type} variant="secondary">
+            <Badge
+              key={type}
+              className="bg-primary/10 text-primary dark:bg-primary/30 dark:text-primary-foreground"
+            >
               {capitalize(type)}
             </Badge>
           ))}

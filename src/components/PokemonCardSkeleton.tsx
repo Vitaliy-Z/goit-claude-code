@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export function PokemonCardSkeleton() {
   return (
-    <Card data-testid="pokemon-card-skeleton" aria-hidden="true">
+    <Card data-testid="pokemon-card-skeleton" aria-hidden="true" className="pt-0">
       <Skeleton className="h-40 w-full rounded-none" />
       <CardHeader>
         <Skeleton className="h-4 w-10" />
