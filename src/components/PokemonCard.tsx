@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Pokemon } from '@/lib/pokeapi'
 
@@ -15,13 +16,18 @@ function Stat({ label, value }: { label: string; value: number | string }) {
   )
 }
 
-export function PokemonCard({ pokemon }: { pokemon: Pokemon }) {
+type PokemonCardProps = {
+  pokemon: Pokemon
+  onSelect: (name: string) => void
+}
+
+export function PokemonCard({ pokemon, onSelect }: PokemonCardProps) {
   const name = capitalize(pokemon.name)
 
   return (
     <Card
       data-testid="pokemon-card"
-      className="pt-0 transition-[scale,box-shadow] duration-200 ease-out hover:scale-[1.03] hover:shadow-lg motion-reduce:transition-none motion-reduce:hover:scale-100"
+      className="relative pt-0 transition-[scale,box-shadow] duration-200 ease-out hover:scale-[1.03] hover:shadow-lg motion-reduce:transition-none motion-reduce:hover:scale-100"
     >
       <div className="flex h-40 items-center justify-center bg-muted/50 dark:bg-primary/15">
         {pokemon.image ? (
@@ -60,6 +66,13 @@ export function PokemonCard({ pokemon }: { pokemon: Pokemon }) {
           <Stat label="Defense" value={pokemon.defense} />
         </div>
       </CardContent>
+      {/* Covers the whole card, so the card text stays plain text and is not inside a button. */}
+      <Button
+        variant="ghost"
+        onClick={() => onSelect(pokemon.name)}
+        aria-label={`Show details for ${name}`}
+        className="absolute inset-0 h-auto rounded-xl p-0 hover:bg-transparent focus-visible:ring-inset dark:hover:bg-transparent"
+      />
     </Card>
   )
 }

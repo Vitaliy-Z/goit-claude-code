@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { SearchIcon, SearchXIcon } from 'lucide-react'
 import { PokemonCard } from '@/components/PokemonCard'
 import { PokemonCardSkeleton } from '@/components/PokemonCardSkeleton'
+import { PokemonDetailsDialog } from '@/components/PokemonDetailsDialog'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,6 +23,9 @@ const SEARCH_DEBOUNCE_MS = 300
 
 function App() {
   const [searchText, setSearchText] = useState('')
+  const [selectedName, setSelectedName] = useState<string | null>(null)
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false)
+  const [detailsRequestId, setDetailsRequestId] = useState(0)
   const query = useDebouncedValue(searchText.trim().toLowerCase(), SEARCH_DEBOUNCE_MS)
   const { pokemon, status, hasMore, initialFailed, loadMore, retryInitial } = usePokemonList(query)
   const isInitialLoading = status === 'initial-loading'
@@ -79,7 +83,15 @@ function App() {
           aria-busy={isInitialLoading || isLoadingMore}
         >
           {pokemon.map((p) => (
-            <PokemonCard key={p.id} pokemon={p} />
+            <PokemonCard
+              key={p.id}
+              pokemon={p}
+              onSelect={(name) => {
+                setSelectedName(name)
+                setDetailsRequestId((id) => id + 1)
+                setIsDetailsOpen(true)
+              }}
+            />
           ))}
           {isInitialLoading &&
             Array.from({ length: PAGE_SIZE }, (_, i) => <PokemonCardSkeleton key={i} />)}
@@ -101,6 +113,13 @@ function App() {
           )
         )}
       </div>
+
+      <PokemonDetailsDialog
+        name={selectedName}
+        requestId={detailsRequestId}
+        open={isDetailsOpen}
+        onOpenChange={setIsDetailsOpen}
+      />
     </main>
   )
 }
