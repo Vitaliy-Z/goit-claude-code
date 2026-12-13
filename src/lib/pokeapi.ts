@@ -106,6 +106,17 @@ function toPokemon(data: PokemonResponse): Pokemon {
 }
 
 /**
+ * Loads details for the given Pokémon names, in the same order.
+ * All-or-nothing: if any request fails, the whole call rejects.
+ */
+async function fetchPokemonDetails(names: string[], signal?: AbortSignal): Promise<Pokemon[]> {
+  const details = await Promise.all(
+    names.map((name) => getJson<PokemonResponse>(`${API_BASE_URL}/pokemon/${name}`, signal)),
+  )
+  return details.map(toPokemon)
+}
+
+/**
  * Loads one page of Pokémon with their details.
  * The page is all-or-nothing: if any request fails, the whole call rejects.
  */
@@ -119,11 +130,61 @@ export async function fetchPokemonPage(
     signal,
   )
 
-  const details = await Promise.all(
-    list.results.map((item) =>
-      getJson<PokemonResponse>(`${API_BASE_URL}/pokemon/${item.name}`, signal),
-    ),
+  const items = await fetchPokemonDetails(
+    list.results.map((item) => item.name),
+    signal,
   )
 
-  return { items: details.map(toPokemon), hasMore: list.next !== null }
+  return { items, hasMore: list.next !== null }
+}
+
+let namesPromise: Promise<string[]> | null = null
+
+/** Rejects with an AbortError as soon as the signal aborts. */
+function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
+
+/**
+ * Loads the names of all Pokémon in one request (~1350 names).
+ * A successful result is cached for the life of the page; a failed one is not.
+ * The shared request is never aborted; the signal only stops this caller waiting.
+ */
+export function fetchAllPokemonNames(signal?: AbortSignal): Promise<string[]> {
+  if (!namesPromise) {
+    namesPromise = getJson<NamedResourceList>(`${API_BASE_URL}/pokemon?limit=100000&offset=0`)
+      .then((list) => list.results.map((item) => item.name))
+      .catch((error: unknown) => {
+        namesPromise = null
+        throw error
+      })
+  }
+  return abortable(namesPromise, signal)
+}
+
+/** Starts loading the name list in the background. Errors are ignored here. */
+export function prefetchPokemonNames(): void {
+  fetchAllPokemonNames().catch(() => {})
+}
+
+/**
+ * Loads one page of Pokémon whose name contains the query.
+ * The query must already be trimmed and lower case.
+ */
+export async function searchPokemonPage(
+  query: string,
+  offset: number,
+  limit: number = PAGE_SIZE,
+  signal?: AbortSignal,
+): Promise<PokemonPage> {
+  const names = await fetchAllPokemonNames(signal)
+  const matches = names.filter((name) => name.includes(query))
+  const items = await fetchPokemonDetails(matches.slice(offset, offset + limit), signal)
+  return { items, hasMore: offset + limit < matches.length }
 }

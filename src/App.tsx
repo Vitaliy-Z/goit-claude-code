@@ -1,29 +1,86 @@
+import { useEffect, useState } from 'react'
+import { SearchIcon, SearchXIcon } from 'lucide-react'
 import { PokemonCard } from '@/components/PokemonCard'
 import { PokemonCardSkeleton } from '@/components/PokemonCardSkeleton'
 import { Button } from '@/components/ui/button'
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
+import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { usePokemonList } from '@/hooks/usePokemonList'
-import { PAGE_SIZE } from '@/lib/pokeapi'
+import { PAGE_SIZE, prefetchPokemonNames } from '@/lib/pokeapi'
+
+const SEARCH_DEBOUNCE_MS = 300
 
 function App() {
-  const { pokemon, status, hasMore, initialFailed, loadMore, retryInitial } = usePokemonList()
+  const [searchText, setSearchText] = useState('')
+  const query = useDebouncedValue(searchText.trim().toLowerCase(), SEARCH_DEBOUNCE_MS)
+  const { pokemon, status, hasMore, initialFailed, loadMore, retryInitial } = usePokemonList(query)
   const isInitialLoading = status === 'initial-loading'
   const isLoadingMore = status === 'loading-more'
+  const isNothingFound =
+    query !== '' && status === 'idle' && !initialFailed && pokemon.length === 0
+
+  // Load the name list in the background so search does not wait for it.
+  useEffect(() => {
+    prefetchPokemonNames()
+  }, [])
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8">
       <h1 className="mb-6 font-heading text-3xl font-semibold">Pokédex</h1>
 
-      <div
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
-        aria-busy={isInitialLoading || isLoadingMore}
-      >
-        {pokemon.map((p) => (
-          <PokemonCard key={p.id} pokemon={p} />
-        ))}
-        {isInitialLoading &&
-          Array.from({ length: PAGE_SIZE }, (_, i) => <PokemonCardSkeleton key={i} />)}
+      <div className="relative mb-6 max-w-md">
+        <SearchIcon
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          type="search"
+          value={searchText}
+          onChange={(event) => setSearchText(event.target.value)}
+          placeholder="Search Pokémon by name"
+          aria-label="Search Pokémon by name"
+          className="h-11 pl-9"
+        />
       </div>
+
+      {isNothingFound ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <SearchXIcon />
+            </EmptyMedia>
+            <EmptyTitle>No Pokémon found</EmptyTitle>
+            <EmptyDescription>
+              Nothing matches "{query}". Check the spelling or try a shorter name.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="outline" size="lg" className="h-11 px-5" onClick={() => setSearchText('')}>
+              Clear search
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <div
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
+          aria-busy={isInitialLoading || isLoadingMore}
+        >
+          {pokemon.map((p) => (
+            <PokemonCard key={p.id} pokemon={p} />
+          ))}
+          {isInitialLoading &&
+            Array.from({ length: PAGE_SIZE }, (_, i) => <PokemonCardSkeleton key={i} />)}
+        </div>
+      )}
 
       <div className="mt-8 flex justify-center">
         {initialFailed && pokemon.length === 0 ? (

@@ -1,8 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { fetchPokemonPage, isAbortError, PokeApiError, type Pokemon } from '@/lib/pokeapi'
+import {
+  fetchPokemonPage,
+  isAbortError,
+  PokeApiError,
+  searchPokemonPage,
+  type Pokemon,
+  type PokemonPage,
+} from '@/lib/pokeapi'
 
 export type ListStatus = 'initial-loading' | 'loading-more' | 'idle'
+
+type ListState = {
+  /** The query this state was loaded for. */
+  query: string
+  pokemon: Pokemon[]
+  status: ListStatus
+  hasMore: boolean
+  initialFailed: boolean
+}
+
+function initialState(query: string): ListState {
+  return { query, pokemon: [], status: 'initial-loading', hasMore: true, initialFailed: false }
+}
+
+function loadedState(query: string, page: PokemonPage): ListState {
+  return { query, pokemon: page.items, status: 'idle', hasMore: page.hasMore, initialFailed: false }
+}
+
+function failedState(query: string): ListState {
+  return { ...initialState(query), status: 'idle', initialFailed: true }
+}
 
 function showError(error: unknown) {
   if (error instanceof PokeApiError) {
@@ -14,54 +42,124 @@ function showError(error: unknown) {
   }
 }
 
-export function usePokemonList() {
-  const [pokemon, setPokemon] = useState<Pokemon[]>([])
-  const [status, setStatus] = useState<ListStatus>('initial-loading')
-  const [hasMore, setHasMore] = useState(true)
-  const [initialFailed, setInitialFailed] = useState(false)
+function fetchPage(query: string, offset: number, signal: AbortSignal): Promise<PokemonPage> {
+  return query
+    ? searchPokemonPage(query, offset, undefined, signal)
+    : fetchPokemonPage(offset, undefined, signal)
+}
+
+/**
+ * Loads Pokémon page by page. An empty query lists the whole catalog;
+ * a non-empty query (trimmed, lower case) lists only names that contain it.
+ */
+export function usePokemonList(query: string) {
+  const [state, setState] = useState<ListState>(() => initialState(query))
 
   const loadingRef = useRef(false)
   const countRef = useRef(0)
   const controllerRef = useRef<AbortController | null>(null)
+  /** The query whose list is in state and fully loaded, or null. */
+  const loadedQueryRef = useRef<string | null>(null)
 
-  const load = useCallback(async (mode: 'initial' | 'more') => {
-    if (loadingRef.current) return
-    loadingRef.current = true
-
+  /** Starts a request and returns its controller; the previous one is aborted. */
+  const begin = useCallback(() => {
+    controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
-    setStatus(mode === 'initial' ? 'initial-loading' : 'loading-more')
-    setInitialFailed(false)
-
-    try {
-      const page = await fetchPokemonPage(countRef.current, undefined, controller.signal)
-      countRef.current += page.items.length
-      setPokemon((prev) => [...prev, ...page.items])
-      setHasMore(page.hasMore)
-    } catch (error) {
-      if (isAbortError(error)) return
-      if (mode === 'initial') setInitialFailed(true)
-      showError(error)
-    } finally {
-      if (controllerRef.current === controller) {
-        controllerRef.current = null
-        loadingRef.current = false
-        setStatus('idle')
-      }
-    }
+    loadingRef.current = true
+    return controller
   }, [])
 
-  useEffect(() => {
-    void load('initial')
-    return () => {
-      controllerRef.current?.abort()
+  const finish = useCallback((controller: AbortController) => {
+    if (controllerRef.current === controller) {
       controllerRef.current = null
       loadingRef.current = false
     }
-  }, [load])
+  }, [])
 
-  const loadMore = useCallback(() => void load('more'), [load])
-  const retryInitial = useCallback(() => void load('initial'), [load])
+  // Load the first page whenever the query changes. The request lives inside the
+  // effect, and state is set only after it settles. If the query comes back to the
+  // one whose list is already in state, keep that list instead of loading it again.
+  useEffect(() => {
+    if (loadedQueryRef.current === query) return
+    const controller = begin()
+    const loadFirstPage = async () => {
+      try {
+        const page = await fetchPage(query, 0, controller.signal)
+        countRef.current = page.items.length
+        loadedQueryRef.current = query
+        setState(loadedState(query, page))
+      } catch (error) {
+        if (isAbortError(error)) return
+        countRef.current = 0
+        loadedQueryRef.current = null
+        setState(failedState(query))
+        showError(error)
+      } finally {
+        finish(controller)
+      }
+    }
+    void loadFirstPage()
+    return () => {
+      controller.abort()
+      finish(controller)
+    }
+  }, [query, begin, finish])
 
-  return { pokemon, status, hasMore, initialFailed, loadMore, retryInitial }
+  const loadMore = useCallback(async () => {
+    if (loadingRef.current) return
+    const controller = begin()
+    setState((prev) => ({ ...prev, status: 'loading-more' }))
+
+    try {
+      const page = await fetchPage(query, countRef.current, controller.signal)
+      countRef.current += page.items.length
+      setState((prev) => ({
+        ...prev,
+        pokemon: [...prev.pokemon, ...page.items],
+        status: 'idle',
+        hasMore: page.hasMore,
+      }))
+    } catch (error) {
+      // Aborted (the query changed): leave the list as it was, but not stuck loading.
+      setState((prev) => (prev.status === 'loading-more' ? { ...prev, status: 'idle' } : prev))
+      if (isAbortError(error)) return
+      showError(error)
+    } finally {
+      finish(controller)
+    }
+  }, [query, begin, finish])
+
+  const retryInitial = useCallback(async () => {
+    if (loadingRef.current) return
+    const controller = begin()
+    setState(initialState(query))
+
+    try {
+      const page = await fetchPage(query, 0, controller.signal)
+      countRef.current = page.items.length
+      loadedQueryRef.current = query
+      setState(loadedState(query, page))
+    } catch (error) {
+      if (isAbortError(error)) return
+      countRef.current = 0
+      loadedQueryRef.current = null
+      setState(failedState(query))
+      showError(error)
+    } finally {
+      finish(controller)
+    }
+  }, [query, begin, finish])
+
+  // Until the state catches up with a new query, show an empty list that is loading.
+  const view = state.query === query ? state : initialState(query)
+
+  return {
+    pokemon: view.pokemon,
+    status: view.status,
+    hasMore: view.hasMore,
+    initialFailed: view.initialFailed,
+    loadMore: () => void loadMore(),
+    retryInitial: () => void retryInitial(),
+  }
 }
