@@ -15,11 +15,16 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
-import { usePokemonDetails } from '@/hooks/usePokemonDetails'
+import { usePokemonDetails, type DetailsError } from '@/hooks/usePokemonDetails'
 import type { Ability, LabeledValue, PokemonDetails, Stat } from '@/lib/pokeapi'
 
 /** The highest base stat of any Pokémon; used to scale the stat bars. */
 const MAX_BASE_STAT = 255
+
+/** Hides the cast option. A module-level function keeps the same ref callback on every render. */
+function disableRemotePlayback(audio: HTMLAudioElement | null) {
+  if (audio) audio.disableRemotePlayback = true
+}
 
 type PokemonDetailsDialogProps = {
   /** The Pokémon to show; kept after closing so the close animation has content. */
@@ -36,7 +41,7 @@ export function PokemonDetailsDialog({
   open,
   onOpenChange,
 }: PokemonDetailsDialogProps) {
-  const { details, status, retry } = usePokemonDetails(name, requestId, open)
+  const { details, status, error, retry } = usePokemonDetails(name, requestId, open)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -49,7 +54,7 @@ export function PokemonDetailsDialog({
           {status === 'success' && details ? (
             <DetailsView details={details} />
           ) : status === 'error' ? (
-            <ErrorView onRetry={retry} />
+            <ErrorView error={error} onRetry={retry} />
           ) : (
             <LoadingView />
           )}
@@ -74,12 +79,15 @@ function LoadingView() {
   )
 }
 
-function ErrorView({ onRetry }: { onRetry: () => void }) {
+function ErrorView({ error, onRetry }: { error: DetailsError | null; onRetry: () => void }) {
   return (
     <div className="flex flex-col items-center gap-4 py-6 text-center">
       <DialogHeader>
         <DialogTitle>Could not load Pokémon details</DialogTitle>
-        <DialogDescription>Check your connection and try again.</DialogDescription>
+        {/* The cause comes from PokeApiError, so a server error is not reported as a network one. */}
+        <DialogDescription>
+          {error ? `${error.title}: ${error.message}` : 'Please try again.'}
+        </DialogDescription>
       </DialogHeader>
       <Button variant="outline" size="lg" onClick={onRetry}>
         Try again
@@ -183,9 +191,7 @@ function DetailsView({ details }: { details: PokemonDetails }) {
               <audio
                 controls
                 controlsList="nodownload noplaybackrate noremoteplayback"
-                ref={(audio) => {
-                  if (audio) audio.disableRemotePlayback = true
-                }}
+                ref={disableRemotePlayback}
                 preload="none"
                 src={cry.url}
                 className="h-9 max-w-full"
@@ -314,20 +320,19 @@ function StatList({ stats }: { stats: Stat[] }) {
   return (
     <dl className="flex flex-col gap-1.5">
       {stats.map((stat) => (
-        <div key={stat.name} className="grid grid-cols-[8rem_2.5rem_1fr] items-center gap-2">
+        // The EV note has its own column, so every bar has the same width and scale.
+        <div key={stat.name} className="grid grid-cols-[8rem_2.5rem_1fr_3rem] items-center gap-2">
           <dt className="text-muted-foreground">{stat.name}</dt>
           <dd className="text-right font-medium tabular-nums">{stat.value}</dd>
-          <dd className="flex items-center gap-2">
-            <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-              <span
-                className="block h-full rounded-full bg-primary"
-                style={{ width: `${Math.min(100, (stat.value / MAX_BASE_STAT) * 100)}%` }}
-              />
-            </span>
-            {stat.effort > 0 && (
-              <span className="text-xs text-muted-foreground">EV +{stat.effort}</span>
-            )}
+          <dd className="h-2 overflow-hidden rounded-full bg-muted">
+            <span
+              className="block h-full rounded-full bg-primary"
+              style={{ width: `${Math.min(100, (stat.value / MAX_BASE_STAT) * 100)}%` }}
+            />
           </dd>
+          {stat.effort > 0 && (
+            <dd className="text-xs text-muted-foreground">EV +{stat.effort}</dd>
+          )}
         </div>
       ))}
     </dl>

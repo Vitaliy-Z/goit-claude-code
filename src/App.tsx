@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SearchIcon, SearchXIcon } from 'lucide-react'
 import { PokemonCard } from '@/components/PokemonCard'
 import { PokemonCardSkeleton } from '@/components/PokemonCardSkeleton'
@@ -21,17 +21,44 @@ import { PAGE_SIZE, prefetchPokemonNames } from '@/lib/pokeapi'
 
 const SEARCH_DEBOUNCE_MS = 300
 
+/**
+ * Turns search text into the form of PokeAPI names, which use only `a-z`, `0-9` and `-`:
+ * `Flabébé` → `flabebe`, `Mr. Mime` → `mr-mime`, `Farfetch'd` → `farfetchd`.
+ * Empty text gives '' (the whole catalog). Text with nothing left after this
+ * (e.g. Cyrillic) gives null: it can match no name, so there is nothing to search.
+ */
+function toSearchQuery(text: string): string | null {
+  const query = text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^a-z0-9\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+  return text.trim() !== '' && query === '' ? null : query
+}
+
 function App() {
   const [searchText, setSearchText] = useState('')
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const [selectedName, setSelectedName] = useState<string | null>(null)
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
   const [detailsRequestId, setDetailsRequestId] = useState(0)
-  const query = useDebouncedValue(searchText.trim().toLowerCase(), SEARCH_DEBOUNCE_MS)
+  const debouncedText = useDebouncedValue(searchText.trim(), SEARCH_DEBOUNCE_MS)
+  const query = toSearchQuery(debouncedText)
   const { pokemon, status, hasMore, initialFailed, loadMore, retryInitial } = usePokemonList(query)
   const isInitialLoading = status === 'initial-loading'
   const isLoadingMore = status === 'loading-more'
   const isNothingFound =
-    query !== '' && status === 'idle' && !initialFailed && pokemon.length === 0
+    query === null ||
+    (query !== '' && status === 'idle' && !initialFailed && pokemon.length === 0)
+
+  // The Clear search button disappears, so move focus back to the search field.
+  const clearSearch = () => {
+    setSearchText('')
+    searchInputRef.current?.focus()
+  }
 
   // Load the name list in the background so search does not wait for it.
   useEffect(() => {
@@ -51,6 +78,7 @@ function App() {
           aria-hidden="true"
         />
         <Input
+          ref={searchInputRef}
           type="search"
           value={searchText}
           onChange={(event) => setSearchText(event.target.value)}
@@ -68,11 +96,11 @@ function App() {
             </EmptyMedia>
             <EmptyTitle>No Pokémon found</EmptyTitle>
             <EmptyDescription>
-              Nothing matches "{query}". Check the spelling or try a shorter name.
+              Nothing matches "{debouncedText}". Check the spelling or try a shorter name.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button variant="outline" size="lg" className="h-11 px-5" onClick={() => setSearchText('')}>
+            <Button variant="outline" size="lg" className="h-11 px-5" onClick={clearSearch}>
               Clear search
             </Button>
           </EmptyContent>
@@ -107,7 +135,7 @@ function App() {
           !isInitialLoading &&
           hasMore && (
             <Button size="lg" className="h-11 px-5" onClick={loadMore} disabled={isLoadingMore}>
-              {isLoadingMore && <Spinner data-icon="inline-start" />}
+              {isLoadingMore && <Spinner data-icon="inline-start" aria-hidden="true" />}
               {isLoadingMore ? 'Loading…' : 'Load more'}
             </Button>
           )
