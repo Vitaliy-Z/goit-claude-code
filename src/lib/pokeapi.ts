@@ -369,11 +369,15 @@ function toPokemonDetails(
   )
 
   const info: LabeledValue[] = []
-  pushInfo(info, 'Height', `${data.height / 10} m`)
-  pushInfo(info, 'Weight', `${data.weight / 10} kg`)
+  // A missing height or weight is left out, not shown as "0 m" (null) or "NaN m" (undefined).
+  if (Number.isFinite(data.height)) pushInfo(info, 'Height', `${data.height / 10} m`)
+  if (Number.isFinite(data.weight)) pushInfo(info, 'Weight', `${data.weight / 10} kg`)
   pushInfo(info, 'Base experience', data.base_experience)
   pushInfo(info, 'Order', data.order)
-  pushInfo(info, 'Default form', data.is_default ? 'Yes' : 'No')
+  // A missing flag is left out, not shown as "No".
+  if (typeof data.is_default === 'boolean') {
+    pushInfo(info, 'Default form', data.is_default ? 'Yes' : 'No')
+  }
   pushInfo(info, 'Species', data.species?.name ? formatName(data.species.name) : null)
 
   const cries: LabeledUrl[] = []
